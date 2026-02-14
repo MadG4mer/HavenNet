@@ -1,0 +1,13 @@
+node_modules
+android/.gradle
+android/.idea
+.git
+.github
+**/build
+**/.DS_Store
+*.keystore
+*.jks
+.expo
+.expo-kit
+dist
+tmp
