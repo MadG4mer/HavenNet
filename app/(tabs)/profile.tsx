@@ -47,6 +47,7 @@ export default function ProfileScreen() {
   const [isEditing, setIsEditing] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [profilePhotoUploading, setProfilePhotoUploading] = useState(false);
   const [settings, setSettings] = useState({
     emergencyNotifications: true,
     helpNotifications: true,
@@ -83,9 +84,10 @@ export default function ProfileScreen() {
         bio: userProfile.bio || '',
         phone: userProfile.phone || '',
         email: userProfile.email || '',
-        location: userProfile.location ? 
-          `${userProfile.location.city || ''}, ${userProfile.location.state || ''}`.replace(', ', ', ').replace(/^, |, $/g, '') : 
-          '',
+        location: userProfile.location
+          ? (userProfile.location.address || (userProfile.location.city || userProfile.location.state ? `${userProfile.location.city || ''}, ${userProfile.location.state || ''}`.replace(/^, |, $/g, '') : '') || '')
+          : '',
+        profileImage: userProfile.profileImage || '',
       });
 
       if (userProfile.settings) {
@@ -159,19 +161,17 @@ export default function ProfileScreen() {
   const handleImagePicker = async () => {
     ImageService.showImagePickerOptions(async (imageData: any) => {
       try {
-        setSaving(true);
+        setProfilePhotoUploading(true);
         const imageUrl = await ImageService.uploadProfileImage(imageData);
-        
-        // Update local profile state
         setProfile(prev => ({ ...prev, profileImage: imageUrl }));
-        
         Alert.alert('Success', 'Profile photo updated successfully!');
-        loadProfile(); // Reload to sync with server
+        loadProfile();
       } catch (error) {
         console.error('Error uploading profile image:', error);
-        Alert.alert('Error', 'Failed to update profile photo');
+        const message = error?.message || 'Failed to update profile photo. Please try again.';
+        Alert.alert('Upload failed', message);
       } finally {
-        setSaving(false);
+        setProfilePhotoUploading(false);
       }
     });
   };
@@ -237,12 +237,28 @@ export default function ProfileScreen() {
         end={{ x: 1, y: 0 }}
       >
         <View style={styles.headerContent}>
-          <TouchableOpacity style={styles.profilePhotoContainer} onPress={handleImagePicker}>
+          <TouchableOpacity
+            style={styles.profilePhotoContainer}
+            onPress={handleImagePicker}
+            disabled={profilePhotoUploading}
+          >
             <View style={styles.profilePhoto}>
-              <Text style={styles.profilePhotoText}>{profile.name.charAt(0)}</Text>
+              {profile.profileImage ? (
+                <Image
+                  source={{ uri: profile.profileImage }}
+                  style={styles.profilePhotoImage}
+                  resizeMode="cover"
+                />
+              ) : (
+                <Text style={styles.profilePhotoText}>{profile.name ? profile.name.charAt(0) : '?'}</Text>
+              )}
             </View>
             <View style={styles.editPhotoOverlay}>
-              <Ionicons name="camera" size={20} color="white" />
+              {profilePhotoUploading ? (
+                <ActivityIndicator size="small" color="white" />
+              ) : (
+                <Ionicons name="camera" size={20} color="white" />
+              )}
             </View>
           </TouchableOpacity>
           <Text style={styles.userName}>{profile.name}</Text>
@@ -423,6 +439,11 @@ const styles = StyleSheet.create({
     fontSize: 36,
     fontWeight: 'bold',
     color: 'white',
+  },
+  profilePhotoImage: {
+    width: '100%',
+    height: '100%',
+    borderRadius: 50,
   },
   editPhotoOverlay: {
     position: 'absolute',

@@ -1,3 +1,4 @@
+// app/auth/signup.tsx
 import React, { useState, useEffect } from 'react';
 import {
   View,
@@ -5,7 +6,6 @@ import {
   StyleSheet,
   TextInput,
   TouchableOpacity,
-  Alert,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -18,10 +18,12 @@ import { router } from 'expo-router';
 import { Picker } from '@react-native-picker/picker';
 import { useAuth } from '@/contexts/AuthContext';
 
-const { width, height } = Dimensions.get('window');
+const { width } = Dimensions.get('window');
 
 export default function SignUpScreen() {
-  const [formData, setFormData] = useState({
+  const { register, isLoading, isAuthenticated } = useAuth();
+
+  const [form, setForm] = useState({
     name: '',
     email: '',
     password: '',
@@ -30,257 +32,197 @@ export default function SignUpScreen() {
     gender: 'male',
     phone: '',
   });
+
+  const [errors, setErrors] = useState<any>({});
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [serverError, setServerError] = useState('');
 
-  const { register, isLoading, error, isAuthenticated, clearError } = useAuth();
-
+  /* =======================
+     Redirect if logged in
+  ======================= */
   useEffect(() => {
-    if (isAuthenticated) {
-      router.replace('/(tabs)');
-    }
+    if (isAuthenticated) router.replace('/(tabs)');
   }, [isAuthenticated]);
 
-  useEffect(() => {
-    if (error) {
-      Alert.alert('Registration Error', error);
-      clearError();
-    }
-  }, [error]);
+  /* =======================
+     Validation Functions
+  ======================= */
+  const validate = () => {
+    let e: any = {};
 
+    if (form.name.length < 2) e.name = 'Enter valid name';
+
+    if (!/\S+@\S+\.\S+/.test(form.email)) e.email = 'Invalid email';
+
+    if (form.phone.replace(/\D/g, '').length < 10)
+      e.phone = 'Phone must be 10-15 digits';
+
+    if (Number(form.age) < 13 || Number(form.age) > 120)
+      e.age = 'Enter valid age';
+
+    if (form.password.length < 6)
+      e.password = 'Password must be 6+ chars';
+
+    if (form.password !== form.confirmPassword)
+      e.confirmPassword = 'Passwords do not match';
+
+    setErrors(e);
+    return Object.keys(e).length === 0;
+  };
+
+  /* =======================
+     Handle Signup
+  ======================= */
   const handleSignUp = async () => {
-    const { name, email, password, confirmPassword, age, phone, gender } = formData;
+    setServerError('');
 
-    if (!name || !email || !password || !age || !phone) {
-      Alert.alert('Error', 'Please fill in all fields');
-      return;
-    }
+    if (!validate()) return;
 
-    if (password !== confirmPassword) {
-      Alert.alert('Error', 'Passwords do not match');
-      return;
-    }
-
-    if (password.length < 6) {
-      Alert.alert('Error', 'Password must be at least 6 characters long');
-      return;
-    }
-
-    const userData = {
-      name,
-      email,
-      password,
-      phone,
-      age: parseInt(age),
-      gender
+    const payload = {
+      name: form.name,
+      email: form.email,
+      password: form.password,
+      phone: form.phone,
+      age: Number(form.age),
+      gender: form.gender,
     };
 
-    const result = await register(userData);
-    if (result.success) {
-      Alert.alert(
-        'Success',
-        'Account created successfully!',
-        [{ text: 'OK', onPress: () => router.replace('/(tabs)') }]
-      );
+    const result = await register(payload);
+
+    if (!result.success) {
+      if (result.message?.includes('exists'))
+        setServerError('Email already registered');
+      else if (result.message)
+        setServerError(result.message);
+      else
+        setServerError('Signup failed. Try again');
     }
   };
 
-  const handleLogin = () => {
-    router.back();
+  const update = (key: string, val: string) => {
+    setForm(prev => ({ ...prev, [key]: val }));
   };
 
-  const updateFormData = (field: string, value: string) => {
-    setFormData(prev => ({ ...prev, [field]: value }));
-  };
+  /* =======================
+     UI
+  ======================= */
 
   return (
-    <View style={styles.container}>
+    <View style={{ flex: 1 }}>
       <StatusBar style="light" />
-      <LinearGradient
-        colors={['#8360c3', '#2ebf91']}
-        style={styles.background}
-      >
-        <KeyboardAvoidingView 
+
+      <LinearGradient colors={['#6a11cb', '#2575fc']} style={{ flex: 1 }}>
+        <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-          style={styles.keyboardView}
+          style={{ flex: 1 }}
         >
-          <ScrollView showsVerticalScrollIndicator={false}>
-            <View style={styles.header}>
-              <TouchableOpacity style={styles.backButton} onPress={handleLogin}>
-                <Ionicons name="arrow-back" size={24} color="white" />
-              </TouchableOpacity>
-              <View style={styles.logoContainer}>
-                <Ionicons name="person-add" size={80} color="white" />
-              </View>
+          <ScrollView contentContainerStyle={{ padding: 20 }}>
+
+            {/* HEADER */}
+            <View style={{ alignItems: 'center', marginTop: 40 }}>
+              <Ionicons name="person-add" size={70} color="white" />
               <Text style={styles.title}>Create Account</Text>
-              <Text style={styles.subtitle}>Join our community and help others</Text>
+              <Text style={styles.subtitle}>Join the network</Text>
             </View>
 
-            <View style={styles.formContainer}>
-              <View style={styles.inputContainer}>
-                <Ionicons name="person" size={20} color="#8E8E93" style={styles.inputIcon} />
-                <TextInput
-                  style={styles.input}
-                  placeholder="Full name"
-                  value={formData.name}
-                  onChangeText={(text) => updateFormData('name', text)}
-                  placeholderTextColor="#8E8E93"
-                  editable={!isLoading}
-                  returnKeyType="next"
-                  autoComplete="name"
-                />
-              </View>
+            {/* SERVER ERROR */}
+            {serverError ? (
+              <Text style={styles.serverError}>{serverError}</Text>
+            ) : null}
 
-              <View style={styles.inputContainer}>
-                <Ionicons name="mail" size={20} color="#8E8E93" style={styles.inputIcon} />
-                <TextInput
-                  style={styles.input}
-                  placeholder="Email address"
-                  value={formData.email}
-                  onChangeText={(text) => updateFormData('email', text)}
-                  keyboardType="email-address"
-                  autoCapitalize="none"
-                  placeholderTextColor="#8E8E93"
-                  editable={!isLoading}
-                  returnKeyType="next"
-                  autoComplete="email"
-                />
-              </View>
+            {/* INPUTS */}
 
-              <View style={styles.inputContainer}>
-                <Ionicons name="call" size={20} color="#8E8E93" style={styles.inputIcon} />
-                <TextInput
-                  style={styles.input}
-                  placeholder="Phone number"
-                  value={formData.phone}
-                  onChangeText={(text) => updateFormData('phone', text)}
-                  keyboardType="phone-pad"
-                  placeholderTextColor="#8E8E93"
-                  editable={!isLoading}
-                  returnKeyType="next"
-                  autoComplete="tel"
-                />
-              </View>
+            <Input
+              icon="person"
+              placeholder="Full Name"
+              value={form.name}
+              onChangeText={(t) => update('name', t)}
+              error={errors.name}
+            />
 
-              <View style={styles.rowContainer}>
-                <View style={[styles.inputContainer, styles.halfWidth]}>
-                  <Ionicons name="calendar" size={20} color="#8E8E93" style={styles.inputIcon} />
-                  <TextInput
-                    style={styles.input}
-                    placeholder="Age"
-                    value={formData.age}
-                    onChangeText={(text) => updateFormData('age', text)}
-                    keyboardType="numeric"
-                    placeholderTextColor="#8E8E93"
-                    editable={!isLoading}
-                    returnKeyType="next"
-                    maxLength={3}
-                  />
-                </View>
+            <Input
+              icon="mail"
+              placeholder="Email"
+              value={form.email}
+              onChangeText={(t) => update('email', t)}
+              keyboardType="email-address"
+              error={errors.email}
+            />
 
-                <View style={[styles.inputContainer, styles.halfWidth]}>
-                  <Ionicons name="body" size={20} color="#8E8E93" style={styles.inputIcon} />
-                  <Picker
-                    selectedValue={formData.gender}
-                    onValueChange={(itemValue) => updateFormData('gender', itemValue)}
-                    style={styles.picker}
-                  >
-                    <Picker.Item label="Male" value="male" />
-                    <Picker.Item label="Female" value="female" />
-                    <Picker.Item label="Other" value="other" />
-                  </Picker>
-                </View>
-              </View>
+            <Input
+              icon="call"
+              placeholder="Phone"
+              value={form.phone}
+              onChangeText={(t) => update('phone', t)}
+              keyboardType="numeric"
+              error={errors.phone}
+            />
 
-              <View style={styles.inputContainer}>
-                <Ionicons name="lock-closed" size={20} color="#8E8E93" style={styles.inputIcon} />
-                <TextInput
-                  style={styles.input}
-                  placeholder="Password"
-                  value={formData.password}
-                  onChangeText={(text) => updateFormData('password', text)}
-                  secureTextEntry={!showPassword}
-                  placeholderTextColor="#8E8E93"
-                  editable={!isLoading}
-                  returnKeyType="next"
-                  autoComplete="password-new"
-                />
-                <TouchableOpacity
-                  style={styles.eyeIcon}
-                  onPress={() => setShowPassword(!showPassword)}
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              <Input
+                icon="calendar"
+                placeholder="Age"
+                value={form.age}
+                onChangeText={(t) => update('age', t)}
+                keyboardType="numeric"
+                error={errors.age}
+                style={{ flex: 1 }}
+              />
+
+              <View style={[styles.inputBox, { flex: 1 }]}>
+                <Picker
+                  selectedValue={form.gender}
+                  onValueChange={(v) => update('gender', v)}
                 >
-                  <Ionicons
-                    name={showPassword ? "eye-off" : "eye"}
-                    size={20}
-                    color="#8E8E93"
-                  />
-                </TouchableOpacity>
+                  <Picker.Item label="Male" value="male" />
+                  <Picker.Item label="Female" value="female" />
+                  <Picker.Item label="Other" value="other" />
+                </Picker>
               </View>
+            </View>
 
-              <View style={styles.inputContainer}>
-                <Ionicons name="lock-closed" size={20} color="#8E8E93" style={styles.inputIcon} />
-                <TextInput
-                  style={styles.input}
-                  placeholder="Confirm password"
-                  value={formData.confirmPassword}
-                  onChangeText={(text) => updateFormData('confirmPassword', text)}
-                  secureTextEntry={!showConfirmPassword}
-                  placeholderTextColor="#8E8E93"
-                  editable={!isLoading}
-                  returnKeyType="go"
-                  onSubmitEditing={handleSignUp}
-                  autoComplete="password"
-                />
-                <TouchableOpacity
-                  style={styles.eyeIcon}
-                  onPress={() => setShowConfirmPassword(!showConfirmPassword)}
-                >
-                  <Ionicons
-                    name={showConfirmPassword ? "eye-off" : "eye"}
-                    size={20}
-                    color="#8E8E93"
-                  />
-                </TouchableOpacity>
-              </View>
+            <PasswordInput
+              value={form.password}
+              onChangeText={(t) => update('password', t)}
+              show={showPassword}
+              setShow={setShowPassword}
+              placeholder="Password"
+              error={errors.password}
+            />
 
-              <TouchableOpacity 
-                style={[styles.signUpButton, isLoading && styles.signUpButtonDisabled]}
-                onPress={handleSignUp}
-                disabled={isLoading}
+            <PasswordInput
+              value={form.confirmPassword}
+              onChangeText={(t) => update('confirmPassword', t)}
+              show={showConfirmPassword}
+              setShow={setShowConfirmPassword}
+              placeholder="Confirm Password"
+              error={errors.confirmPassword}
+            />
+
+            {/* BUTTON */}
+            <TouchableOpacity
+              disabled={isLoading}
+              style={styles.button}
+              onPress={handleSignUp}
+            >
+              <LinearGradient
+                colors={['#ff416c', '#ff4b2b']}
+                style={styles.btnGradient}
               >
-                <LinearGradient
-                  colors={isLoading ? ['#8E8E93', '#8E8E93'] : ['#FF6B6B', '#4ECDC4']}
-                  style={styles.signUpGradient}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 0 }}
-                >
-                  {isLoading ? (
-                    <Text style={styles.signUpButtonText}>Creating Account...</Text>
-                  ) : (
-                    <>
-                      <Ionicons name="person-add" size={20} color="white" />
-                      <Text style={styles.signUpButtonText}>Create Account</Text>
-                    </>
-                  )}
-                </LinearGradient>
-              </TouchableOpacity>
-
-              <View style={styles.termsContainer}>
-                <Text style={styles.termsText}>
-                  By creating an account, you agree to our{' '}
-                  <Text style={styles.termsLink}>Terms of Service</Text>
-                  {' '}and{' '}
-                  <Text style={styles.termsLink}>Privacy Policy</Text>
+                <Text style={styles.btnText}>
+                  {isLoading ? 'Creating...' : 'Create Account'}
                 </Text>
-              </View>
-            </View>
+              </LinearGradient>
+            </TouchableOpacity>
 
-            <View style={styles.footer}>
-              <Text style={styles.footerText}>Already have an account? </Text>
-              <TouchableOpacity onPress={handleLogin}>
-                <Text style={styles.loginText}>Sign In</Text>
-              </TouchableOpacity>
-            </View>
+            {/* LOGIN LINK */}
+            <TouchableOpacity onPress={() => router.back()}>
+              <Text style={styles.login}>
+                Already have account? Sign In
+              </Text>
+            </TouchableOpacity>
+
           </ScrollView>
         </KeyboardAvoidingView>
       </LinearGradient>
@@ -288,124 +230,98 @@ export default function SignUpScreen() {
   );
 }
 
+/* =======================
+   INPUT COMPONENT
+======================= */
+function Input({ icon, error, style, ...props }: any) {
+  return (
+    <View style={{ marginBottom: 14 }}>
+      <View style={[styles.inputBox, style]}>
+        <Ionicons name={icon} size={18} color="#777" />
+        <TextInput style={styles.input} {...props} />
+      </View>
+      {error ? <Text style={styles.error}>{error}</Text> : null}
+    </View>
+  );
+}
+
+/* =======================
+   PASSWORD INPUT
+======================= */
+function PasswordInput({ value, onChangeText, show, setShow, placeholder, error }: any) {
+  return (
+    <View style={{ marginBottom: 14 }}>
+      <View style={styles.inputBox}>
+        <Ionicons name="lock-closed" size={18} color="#777" />
+        <TextInput
+          style={styles.input}
+          secureTextEntry={!show}
+          placeholder={placeholder}
+          value={value}
+          onChangeText={onChangeText}
+        />
+        <TouchableOpacity onPress={() => setShow(!show)}>
+          <Ionicons name={show ? 'eye-off' : 'eye'} size={18} color="#777" />
+        </TouchableOpacity>
+      </View>
+      {error ? <Text style={styles.error}>{error}</Text> : null}
+    </View>
+  );
+}
+
+/* =======================
+   STYLES
+======================= */
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  background: {
-    flex: 1,
-  },
-  keyboardView: {
-    flex: 1,
-    paddingHorizontal: 20,
-  },
-  header: {
-    alignItems: 'center',
-    marginTop: 50,
-    marginBottom: 30,
-  },
-  backButton: {
-    alignSelf: 'flex-start',
-    padding: 8,
-    marginBottom: 20,
-  },
-  logoContainer: {
-    marginBottom: 20,
-  },
   title: {
-    fontSize: 32,
-    fontWeight: 'bold',
     color: 'white',
-    marginBottom: 8,
+    fontSize: 28,
+    fontWeight: '700',
+    marginTop: 10,
   },
   subtitle: {
-    fontSize: 16,
-    color: 'rgba(255, 255, 255, 0.8)',
+    color: '#ddd',
+    marginBottom: 20,
+  },
+  serverError: {
+    color: '#ffb3b3',
     textAlign: 'center',
+    marginBottom: 10,
   },
-  formContainer: {
-    flex: 1,
-  },
-  inputContainer: {
+  inputBox: {
+    backgroundColor: 'white',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    height: 52,
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(255, 255, 255, 0.95)',
-    borderRadius: 12,
-    paddingHorizontal: 16,
-    paddingVertical: 16,
-    marginBottom: 16,
-  },
-  rowContainer: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-  },
-  halfWidth: {
-    width: '48%',
-  },
-  inputIcon: {
-    marginRight: 12,
+    gap: 8,
   },
   input: {
     flex: 1,
-    fontSize: 16,
-    color: '#1C1C1E',
   },
-  picker: {
-    flex: 1,
-    height: 50,
-    color: '#1C1C1E',
+  error: {
+    color: '#ff4b4b',
+    fontSize: 12,
+    marginTop: 3,
+    marginLeft: 5,
   },
-  eyeIcon: {
-    padding: 4,
+  button: {
+    marginTop: 10,
   },
-  signUpButton: {
-    borderRadius: 12,
-    marginTop: 8,
-    marginBottom: 20,
-  },
-  signUpButtonDisabled: {
-    opacity: 0.7,
-  },
-  signUpGradient: {
-    flexDirection: 'row',
+  btnGradient: {
+    padding: 15,
+    borderRadius: 10,
     alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 16,
-    borderRadius: 12,
   },
-  signUpButtonText: {
+  btnText: {
     color: 'white',
-    fontSize: 18,
     fontWeight: 'bold',
-    marginLeft: 8,
+    fontSize: 16,
   },
-  termsContainer: {
-    marginBottom: 20,
-  },
-  termsText: {
-    color: 'rgba(255, 255, 255, 0.8)',
-    fontSize: 14,
+  login: {
     textAlign: 'center',
-    lineHeight: 20,
-  },
-  termsLink: {
     color: 'white',
-    fontWeight: '600',
-    textDecorationLine: 'underline',
-  },
-  footer: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingBottom: 40,
-  },
-  footerText: {
-    color: 'rgba(255, 255, 255, 0.8)',
-    fontSize: 16,
-  },
-  loginText: {
-    color: 'white',
-    fontSize: 16,
-    fontWeight: 'bold',
+    marginTop: 20,
   },
 });

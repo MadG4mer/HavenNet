@@ -1,11 +1,19 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-// Use environment variable for API base URL
-const API_BASE_URL = process.env.EXPO_PUBLIC_API_BASE_URL || 'http://192.168.1.20:3000/api';
+// API base URL: set EXPO_PUBLIC_API_BASE_URL in .env (e.g. http://192.168.x.x:3000/api for LAN, https://yourapp.onrender.com/api for production)
+const getDefaultBaseURL = () => {
+  console.log("API BASE URL =", process.env.EXPO_PUBLIC_API_BASE_URL);
+  const url = process.env.EXPO_PUBLIC_API_BASE_URL || 'http://192.168.1.20:3000/api';
+  return url.replace(/\/+$/, ''); // no trailing slash
+};
 
 class ApiService {
   constructor() {
-    this.baseURL = API_BASE_URL;
+    this.baseURL = getDefaultBaseURL();
+  }
+
+  getBaseURL() {
+    return this.baseURL;
   }
 
   async getAuthToken() {
@@ -80,10 +88,16 @@ class ApiService {
           // If it's a successful response but not JSON, return the text
           data = { message: text };
         }
-
         if (!response.ok) {
-          throw new Error(data.message || `HTTP error! status: ${response.status}`);
+          console.log("FULL ERROR RESPONSE:", data);
+          throw new Error(
+            data?.message ||
+            data?.error ||
+            JSON.stringify(data) ||
+            `HTTP error! status: ${response.status}`
+          );
         }
+        
 
         return data;
       } catch (error) {

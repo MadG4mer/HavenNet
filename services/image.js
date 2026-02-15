@@ -169,15 +169,82 @@ class ImageService {
   }
 
   async uploadProfileImage(imageData) {
+    const baseURL = ApiService.getBaseURL ? ApiService.getBaseURL() : ApiService.baseURL;
+    const url = `${baseURL}/upload/profile-picture`;
+    let fileUri = imageData.uri;
+
+// Fix Android content:// URI (VERY IMPORTANT)
+if (fileUri.startsWith('content://') && FileSystem) {
+  const newPath = FileSystem.cacheDirectory + `upload_${Date.now()}.jpg`;
+  await FileSystem.copyAsync({
+    from: fileUri,
+    to: newPath,
+  });
+  fileUri = newPath;
+}
+
+const file = {
+  uri: fileUri,
+  type: 'image/jpeg',
+  name: `profile_${Date.now()}.jpg`,
+};
+
+    const UPLOAD_TIMEOUT_MS = 30000;
+    const formData = new FormData();
+    formData.append('image', file);
+
+    const token = await ApiService.getAuthToken();
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), UPLOAD_TIMEOUT_MS);
+
+    console.log('[Upload] Sending profile picture to:', url, '| uri:', file.uri?.substring(0, 50) + '...', '| type:', file.type, '| name:', file.name);
+
     try {
-      const imageUrl = await this.uploadImage(imageData, 'profile');
-      
-      // Update user profile with new image
-      await ApiService.updateUserProfile({ profileImage: imageUrl });
-      
+      const response = await fetch(url, {
+        method: 'POST',
+        signal: controller.signal,
+        headers: {
+          ...(token && { Authorization: `Bearer ${token}` }),
+          // Do NOT set Content-Type – fetch must set multipart/form-data with boundary for FormData
+        },
+        body: formData,
+      });
+
+      clearTimeout(timeoutId);
+      console.log('[Upload] Response received:', response.status, response.statusText);
+
+      const contentType = response.headers.get('content-type');
+      const data = contentType && contentType.includes('application/json')
+        ? await response.json()
+        : { message: await response.text() };
+
+      if (!response.ok) {
+        const msg = data.message || data.error || 'Failed to update profile picture';
+        console.log('[Upload] Error response body:', data);
+        throw new Error(msg);
+      }
+
+      const imageUrl = data?.data?.imageUrl;
+      if (!imageUrl) {
+        console.log('[Upload] Missing imageUrl in response:', data);
+        throw new Error('Invalid response from server');
+      }
       return imageUrl;
     } catch (error) {
-      console.error('Error uploading profile image:', error);
+      const reason = error.name + ': ' + (error.message || String(error));
+      console.error('[Upload] Profile image failed:', reason);
+      if (error.name === 'AbortError') {
+        throw new Error('Upload timed out. Check your connection and try again.');
+      }
+      if (
+        error.message === 'Network request failed' ||
+        String(error.message).includes('Network request failed') ||
+        (error.name === 'TypeError' && String(error.message).toLowerCase().includes('network'))
+      ) {
+        throw new Error(
+          'Cannot reach server. Set EXPO_PUBLIC_API_BASE_URL=http://YOUR_PC_IP:3000/api in .env, restart Expo, same WiFi.'
+        );
+      }
       throw error;
     }
   }
